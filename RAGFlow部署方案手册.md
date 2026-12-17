@@ -1168,6 +1168,57 @@ patches/
 | `[UPLOAD-DEBUG]` | 上传调试 | `grep "UPLOAD-DEBUG"` |
 | `[MINDMAP-DEBUG]` | 思维导图调试 | `grep "MINDMAP-DEBUG"` |
 
+### 10.8 Python 文件用途与必要性说明
+
+> 本仓库共有 43 个 Python 文件，**并非每个都是部署必需**。下表按"小白部署时是否用得到"分类，避免你困惑哪些该跑、哪些可忽略。
+
+#### A. 部署核心 · 必用（27 个）
+
+| 文件 | 作用 | 何时用 |
+|------|------|--------|
+| `patches/p1` ~ `p19b`（24 个功能补丁） | 修复上传/向量化/检索/流式/企业身份等问题 | `apply_all_patches.sh` 自动逐个执行 |
+| `patches/verify_p16.py` / `verify_p19.py` / `verify_p19b.py`（3 个） | 验证对应补丁是否生效 | 打完补丁后手动跑，可选但推荐 |
+
+> 这 27 个是部署真正用到的。`apply_all_patches.sh` 只执行 24 个功能补丁；3 个 verify 需手动运行验证。
+
+#### B. 可选辅助工具（4 个，普通用户可跳过）
+
+| 文件 | 作用 | 用前必改 |
+|------|------|----------|
+| `batch_upload.py` | 批量上传文档到知识库 | `KEY`（RAGFlow API Key） |
+| `create_sensitive_kb.py` | 创建敏感资料库+批量上传+注入元数据 | `KEY`、`CORPUS`/`MANIFEST`/`LIST_FILE` 路径 |
+| `step5_ragflow_sync.py` | RAGFlow 文档同步 | `KEY`、资料目录路径 |
+| `check_zip.py` | 校验 ragflow 源码包完整性 | 无需改（自动定位） |
+
+> **普通用户走 Web UI 上传文档即可，不需要这 4 个脚本。** 仅当文档量大、要脚本化批量处理时才用。
+
+#### C. 诊断脚本 · 部署用不到（11 个 `diag_*`）
+
+| 文件 | 用途 |
+|------|------|
+| `diag_all_convs` / `diag_last_conv` / `diag_conv_size` | 查对话记录/消息 |
+| `diag_bigprompt` / `diag_stream` | 复现流式挂死（**依赖本地 `/tmp/qk.txt` 存 API Key**） |
+| `diag_bm25` / `diag_recall` / `diag_retrieval` | 诊断检索召回 |
+| `diag_rerank` | 诊断重排模型 |
+| `diag_vision` / `diag_vision2` | 验证视觉模型 |
+
+> 这些是开发排查 bug 时的诊断工具，**部署流程不会用到**。保留是为了后续你自己排查问题时参考。其中 `diag_bigprompt`/`diag_stream` 需先把 API Key 写入 `/tmp/qk.txt` 才能跑。
+
+#### D. 关于 p9 系列前端补丁的说明
+
+`p9` / `p9b` / `p9c` / `p9d` 修改的是容器内前端文件（`/ragflow/web/src` 和 `/ragflow/web/dist`）。经实测，**RAGFlow v0.22.1 官方镜像自带前端 src 和 dist**，因此这 4 个补丁在官方镜像上可正常工作：
+- `p9_frontend`：改 `web/src/components/message-input/index.tsx`（官方镜像有此文件）
+- `p9b` / `p9d`：用 glob 扫描 `web/dist/p__chat*` 等（官方镜像自带这些文件）
+- `p9c`：硬编码了 `p__chat__share__index.eba7e799.async.js`——该文件名是 v0.22.1 官方构建产物，**仅适用于 v0.22.1**；若你换其他 RAGFlow 版本，此哈希会变，p9c 会落空（但 p9b 的 glob 兜底仍能覆盖）
+
+> 结论：p9 系列在 v0.22.1 上可用；**升级 RAGFlow 版本后需重新确认前端文件名**。
+
+#### 一句话总结
+
+- **必跑**：24 个功能补丁（`apply_all_patches.sh` 自动）+ 3 个 verify（手动）
+- **可跳过**：4 个辅助工具 + 11 个诊断脚本（进阶时才用）
+- **p9 前端补丁**：v0.22.1 官方镜像上可用，换版本需核对文件名
+
 ---
 
 ## 版本历史
@@ -1180,6 +1231,7 @@ patches/
 | 2026-12-15 | v1.3 | 重启策略加固（always），本手册 |
 | 2026-12-15 | v1.4 | 自检补全：.wslconfig/max_map_count、镜像加速、一键部署/启动脚本、账号登录、API Key 说明、ES 502 提示、故障排查补 4 条 |
 | 2026-12-17 | v1.5 | GitHub 开源版：新增第 0 章「从零部署指引」；脱敏（企业名/真实密钥/管理员账号/云端点改为占位符）；路径泛化为 `<部署目录>`；P15 企业身份改为环境变量可配置 |
+| 2026-12-17 | v1.6 | 小白可用性加固：修复脚本硬编码路径（自动定位）、补 `.env.example`、P15 企业身份经 `docker exec -e` 传入容器、新增「部署前必读 8 坑」；新增 10.8「Python 文件用途与必要性说明」（43 个文件分类：必用/可选/诊断/p9 前端补丁适用性） |
 
 ---
 
