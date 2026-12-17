@@ -1,0 +1,8 @@
+# 复制本文件到 C:\Users\admin\.wslconfig （去掉本行注释）
+# 作用：给 WSL2 虚拟机分配资源，并永久解决 Elasticsearch 的 vm.max_map_count 要求
+[wsl2]
+memory=16GB
+processors=8
+swap=4GB
+kernelCommandLine = "sysctl.vm.max_map_count=262144"
+localhostForwarding=true

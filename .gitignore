@@ -1,0 +1,32 @@
+# ===== 敏感凭据：切勿提交 =====
+.env
+*.env
+!*.env.example
+secrets.*
+*.key
+*.pem
+
+# ===== 日志与临时文件 =====
+*.log
+*.tmp
+*.bak
+reupload.log
+inject_meta_result.log
+reinject_meta.log
+
+# ===== RAGFlow 官方源码（体积大，自行下载，见手册 0.5）=====
+ragflow-0.22.1/
+ragflow-v0.22.1.zip
+
+# ===== Python =====
+__pycache__/
+*.pyc
+*.pyo
+
+# ===== 操作系统 =====
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# ===== 本地工具目录 =====
+.upload_tools/
