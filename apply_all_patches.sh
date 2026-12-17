@@ -37,6 +37,17 @@ MODEL_MAX_TOKENS="128000"
 PATCH_DIR="$(cd "$(dirname "$0")" && pwd)/patches"
 ENV_FILE="$(cd "$(dirname "$0")" && pwd)/ragflow-0.22.1/docker/.env"
 
+# ---------- 企业身份（P15 用）----------
+# P15 补丁在容器内执行，企业全称/简称必须用 docker exec -e 传入容器才能生效。
+# 优先级：宿主机环境变量 > 下方默认值。部署前请把默认值改成你的企业，或 export 环境变量。
+COMPANY_FULL="${RAGFLOW_COMPANY_FULL:-【目标企业全称】}"
+COMPANY_SHORT="${RAGFLOW_COMPANY_SHORT:-【目标企业简称】}"
+if [ "$COMPANY_FULL" = "【目标企业全称】" ]; then
+    log "提示：未设置企业身份，P15 将使用占位符。投标比对功能需要真实企业名。"
+    log "      设置方法：export RAGFLOW_COMPANY_FULL=\"企业全称\" RAGFLOW_COMPANY_SHORT=\"企业简称\" 后重跑，"
+    log "      或直接编辑本脚本下方 COMPANY_FULL / COMPANY_SHORT 默认值（见手册 0.6）。"
+fi
+
 APPLIED=0
 SKIPPED=0
 FAILED=0
@@ -47,12 +58,14 @@ skip() { echo "  [SKIP] $1"; SKIPPED=$((SKIPPED+1)); }
 fail() { echo "  [FAIL] $1"; FAILED=$((FAILED+1)); }
 
 # 在容器内执行补丁文件（base64 传参避免引号/换行转义问题）
-# 参数：$1=补丁文件路径
+# 参数：$1=补丁文件路径；$2...=额外的 docker exec -e 环境变量（可选，如 P15 传企业身份）
 run_patch_file() {
-    local patch_file="$1"
+    local patch_file="$1"; shift
     local b64
     b64=$(base64 -w0 "$patch_file")
-    MSYS_NO_PATHCONV=1 $DOCKER exec "$RAGFLOW_CONTAINER" sh -c "echo $b64 | base64 -d | python3"
+    local env_args=()
+    for e in "$@"; do env_args+=(-e "$e"); done
+    MSYS_NO_PATHCONV=1 $DOCKER exec "${env_args[@]}" "$RAGFLOW_CONTAINER" sh -c "echo $b64 | base64 -d | python3"
 }
 
 # ---------- 0. 前置检查 ----------
@@ -100,7 +113,12 @@ declare -A PATCHES=(
 for pf in p1_document_app.py p2a_mindmap_import.py p2b_mindmap_call.py p2c_mindmap_listkv.py p2d_mindmap_process.py p3_ollama_truncate.py p6_upload_debug.py p7_upload_resilient.py p8_no_retry_server_error.py p9_frontend_upload_state.py p9b_dist_patch.py p9c_share_dist.py p10_document_app_logging_import.py p11_aggressive_truncate.py p12_retrieval_tuning.py p13_tenant_vision_model.py p14_stream_timeout_guard.py p15_anchor_company_identity.py p16_watchdog_stream.py p16b_fix_watchdog_syntax.py p17_stream_error_log.py p18_chunk_trace.py p19_qualification_query_expand.py p19b_fix_doc_id.py; do
     label="${PATCHES[$pf]}"
     log "$label"
-    RESULT=$(run_patch_file "$PATCH_DIR/$pf" 2>&1)
+    # P15 需要把企业身份传入容器（docker exec -e），其余补丁无额外环境变量
+    if [ "$pf" = "p15_anchor_company_identity.py" ]; then
+        RESULT=$(run_patch_file "$PATCH_DIR/$pf" "RAGFLOW_COMPANY_FULL=$COMPANY_FULL" "RAGFLOW_COMPANY_SHORT=$COMPANY_SHORT" 2>&1)
+    else
+        RESULT=$(run_patch_file "$PATCH_DIR/$pf" 2>&1)
+    fi
     if echo "$RESULT" | grep -q "done"; then
         ok "$label"
     elif echo "$RESULT" | grep -q "already-applied"; then

@@ -50,8 +50,10 @@ if errorlevel 1 (
 :docker_ok
 
 echo [3/4] 拉起 RAGFlow 容器栈...
-cd /d "D:\AI_knowledge_base\deploy\ragflow\ragflow-0.22.1\docker" || (
-    echo      [错误] 找不到 RAGFlow docker 目录
+REM 自动定位：%~dp0 = 本脚本所在目录（即克隆本仓库的根目录），无需手改路径
+cd /d "%~dp0ragflow-0.22.1\docker" || (
+    echo      [错误] 找不到 ragflow-0.22.1\docker 目录。
+    echo      请确认已把 ragflow-v0.22.1.zip 放到本脚本同目录并解压（见手册步骤 3 / 0.5）。
     pause
     exit /b 1
 )

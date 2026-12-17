@@ -9,6 +9,7 @@
 
 ## 目录
 
+- [部署前必读：小白最容易踩的 8 个坑](#部署前必读小白最容易踩的-8-个坑)
 0. [从零部署（GitHub 全新部署指引）](#〇从零部署github-全新部署指引)
 1. [部署架构总览](#一部署架构总览)
 2. [环境要求](#二环境要求)
@@ -20,6 +21,27 @@
 8. [故障排查手册](#八故障排查手册)
 9. [备份与恢复](#九备份与恢复)
 10. [附录：关键配置速查](#十附录关键配置速查)
+
+---
+
+## 部署前必读：小白最容易踩的 8 个坑
+
+> 正式动手前，先把这一节读完。下面每一条都是实际部署中真实卡住过新人的点。
+
+| # | 坑 | 后果 | 怎么避开 |
+|---|----|------|----------|
+| 1 | **WSL2 没启用 / 没装** | Docker Desktop 起不来，或 ES 容器一启动就崩 | 装 Docker Desktop 时勾选 WSL2；管理员 PowerShell 执行 `wsl --install`（见步骤 1） |
+| 2 | **`.wslconfig` 没配 `vm.max_map_count=262144`** | ES 容器反复重启、Web 一直 502 | 把仓库里 `wslconfig` 复制到 `C:\Users\<你>\.wslconfig`，`wsl --shutdown` 后重启 Docker（见步骤 1b） |
+| 3 | **Docker 镜像加速没配** | 拉取 RAGFlow/ES/MySQL 镜像超时失败 | 按步骤 1a 配 `daemon.json` 镜像加速 |
+| 4 | **80 端口被占用**（如 IIS、 Skype、其他 Web 服务） | RAGFlow Web 起不来 | 关掉占用 80 的程序，或改 `.env` 里 `SVR_WEB_HTTP_PORT` 为其他端口 |
+| 5 | **GitHub / 阿里云访问慢或被墙** | 下载源码包、调 API 失败 | 源码包用国内镜像下载；API 需能访问 `dashscope.aliyuncs.com` |
+| 6 | **Ollama 没设 `OLLAMA_HOST=0.0.0.0`** | 容器连不上宿主机 Ollama，向量化全失败 | Ollama 环境变量设 `OLLAMA_HOST=0.0.0.0:11434`（见步骤 7.1 说明） |
+| 7 | **企业身份没配置** | 助手不知道"企业"是谁，投标比对失效 | 跑 P15 前设 `RAGFLOW_COMPANY_FULL/SHORT`（见 0.6 与步骤 9） |
+| 8 | **容器重建后忘了打补丁** | 上传/检索/流式各种报错全回来了 | 重建容器后必须重跑 `apply_all_patches.sh`（见第七章） |
+
+**一句话流程**：装 Docker+WSL2 → 配 `.wslconfig`/镜像加速 → 装 Ollama+bge-m3 → 下载 RAGFlow 源码包 → 配 `.env` → 启动 → 配模型 → 传文档 → **打补丁** → 验证。
+
+**卡住了怎么办**：直接跳到 [第八章 故障排查手册](#八故障排查手册)，按症状查。
 
 ---
 
@@ -154,6 +176,9 @@ docker exec -e RAGFLOW_COMPANY_FULL="XX科技有限公司" \
 | RAGFlow API Key | `batch_upload.py` / `create_sensitive_kb.py` 的 `KEY` 变量 | Web UI 右上角头像 → API → 新建令牌 |
 
 `batch_upload.py` 和 `create_sensitive_kb.py` 中的 `KEY = "YOUR_RAGFLOW_API_KEY"` 需替换为你自己的 RAGFlow API Key 才能使用（仅在你需要批量上传文档时才用得到）。
+
+> **关于批量上传辅助脚本（小白可跳过）**：`batch_upload.py`、`create_sensitive_kb.py`、`step5_ragflow_sync.py` 是**可选**的批量处理工具，适合文档量大、需要脚本化上传/注入元数据的场景。普通用户直接用 Web UI 上传文档即可（见步骤 8），**不需要这些脚本**。
+> 若要使用，注意它们内部写死了资料目录路径（如 `D:\RAG\corpus`、`D:\RAG\manifest.jsonl`），**必须先改成你自己的资料目录**才能运行。脚本顶部都有 `CORPUS` / `MANIFEST` 等路径常量，按注释修改即可。
 
 ### 0.8 下一步
 
@@ -297,7 +322,7 @@ docker exec docker-es01-1 sysctl vm.max_map_count
 # 必须输出 vm.max_map_count = 262144，否则 ES 无法正常运行
 ```
 
-> 当前环境已配置完成，ES 容器内实测 `vm.max_map_count = 262144`。
+> 配好 `.wslconfig` 并重启后，ES 容器内 `vm.max_map_count` 应为 262144。若小于此值，ES 会崩溃，务必先确认这一步。
 
 ### 步骤 2：安装 Ollama 并拉取向量化模型
 
@@ -315,7 +340,7 @@ curl http://localhost:11434/api/tags
 
 ### 步骤 3：准备部署目录
 
-部署目录结构（当前已存在）：
+部署目录结构（克隆本仓库 + 解压 RAGFlow 源码包后的样子）：
 
 ```
 <部署目录>/                # 本仓库克隆到本地的根目录，下文命令均以此为基准
@@ -355,7 +380,7 @@ curl http://localhost:11434/api/tags
 
 文件位置：`<部署目录>\ragflow-0.22.1\docker\.env`
 
-关键配置项（当前已配置好）：
+关键配置项（可直接使用 `.env.example` 模板，内容如下；按你机器内存/端口适当调整）：
 
 ```ini
 # 文档引擎
@@ -454,8 +479,7 @@ curl http://localhost/
 **7.0 首次登录（前置条件）**
 
 配置模型前必须先有管理员账号。打开 http://localhost：
-- 当前环境已有管理员账号：`admin@admin.com`（昵称 admin）
-- 若是全新部署，首次访问会引导注册第一个账号（自动成为管理员）
+- **全新部署**：首次访问会引导你注册第一个账号（自动成为管理员），用你常用的邮箱注册即可
 - 登录后右上角头像 → 可修改密码
 
 > API Key 等敏感配置存储在 MySQL 的 `tenant_llm.api_key` 字段中，**不要**写入 .env 或手册文档。
@@ -475,6 +499,8 @@ curl http://localhost/
   - `gte-rerank`（重排模型，提升检索精度）
   - `text-embedding-v2/v3/v4`（备用向量化）
 
+> **模型名以你实际开通的为准**：上面的 `qwen4-35b-a3b___OpenAI-API` 是本部署使用的聊天模型示例。若你的百炼账号开通的是其他模型（如 `qwen-plus`、`qwen-max`、`qwen-turbo`），请把模型名换成你实际可用的，并在 7.3 默认模型里同步修改。RAGFlow 添加模型时模型名会自动带 `___OpenAI-API` 后缀，属正常现象。
+
 **7.3 设置 → 默认模型**
 - 聊天模型：`qwen4-35b-a3b___OpenAI-API@OpenAI-API-Compatible`
 - 向量化模型：`bge-m3@Ollama`
@@ -486,8 +512,10 @@ curl http://localhost/
 ### 步骤 8：创建知识库并上传文档
 
 **8.1 创建知识库**
-- 知识库 1：`企业知识库`（kb_id: `934c1788f51011f1acb4ae28903bc84c`）
-- 知识库 2：`敏感资料库`（kb_id: `97f372ccf51011f1acb4ae28903bc84c`）
+- 建议建两个知识库分开管理：
+  - `企业知识库`：企业资质/证照/业绩/人员等公开资料
+  - `敏感资料库`：财务数据/子公司信息等敏感资料（可单独控制访问）
+- 知识库创建后 RAGFlow 会自动生成 kb_id，**你无需关心具体 ID**，后续补丁脚本会自动读取库内配置
 
 **8.2 上传文档**
 - 支持格式：PDF、DOCX、XLSX、CSV、PNG、JPG、TIF、PPTX
@@ -1078,7 +1106,9 @@ mysql -h 127.0.0.1 -P 5455 -uroot -pinfini_rag_flow rag_flow
 
 ### 10.4 知识库信息
 
-| 知识库 | kb_id | 文档数 | 用途 |
+> 下表 kb_id 与文档数为**示例环境**的值，你新部署后 kb_id 会不同、文档数取决于你上传的资料。查询自己的 kb_id：`docker exec -it docker-mysql-1 mysql -uroot -pinfini_rag_flow rag_flow -e "SELECT id,name FROM knowledgebase;"`
+
+| 知识库 | kb_id（示例） | 文档数（示例） | 用途 |
 |--------|-------|--------|------|
 | 企业知识库 | 934c1788f51011f1acb4ae28903bc84c | 917 | 企业资质/证照/业绩/人员 |
 | 敏感资料库 | 97f372ccf51011f1acb4ae28903bc84c | 121 | 财务数据/子公司信息 |

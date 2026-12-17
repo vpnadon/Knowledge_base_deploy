@@ -1,15 +1,21 @@
-﻿# RAGFlow v0.22.1 一键部署脚本（Windows 11 + Docker Desktop + WSL2）
-# 用法：powershell -ExecutionPolicy Bypass -File D:\AI_knowledge_base\deploy\ragflow\deploy_ragflow.ps1
-# 可选参数：-RepoDir "D:\其他路径\ragflow"（仓库顶层目录，内含 docker\docker-compose.yml）
-#           -Distro "Ubuntu"（WSL 发行版名，以 wsl -l -v 的 NAME 列为准）
-# 前置：Docker Desktop 已安装并运行、WSL2 可用、.wslconfig 已复制到用户目录
-# 配套教程：D:\AI_knowledge_base\RAG知识库手动部署教程.md
+﻿# RAGFlow v0.22.1 一键部署脚本（Windows + Docker Desktop + WSL2）
+# 用法：powershell -ExecutionPolicy Bypass -File <部署目录>\deploy_ragflow.ps1
+#   <部署目录> = 本脚本所在目录（克隆本仓库的根目录），脚本会自动定位，无需改路径
+# 可选参数：
+#   -RepoDir  "D:\其他路径\ragflow-0.22.1"（已解压的 RAGFlow 仓库顶层目录，内含 docker\docker-compose.yml）
+#   -Distro   "Ubuntu"（WSL 发行版名，以 wsl -l -v 的 NAME 列为准）
+# 前置：Docker Desktop 已安装并运行、WSL2 可用、.wslconfig 已复制到用户目录（见手册步骤 1）
+# 配套教程：本仓库 RAGFlow部署方案手册.md
 param(
     [string]$RepoDir = '',
     [string]$Distro = 'Ubuntu'
 )
 $ErrorActionPreference = 'Stop'
-$Root = 'D:\AI_knowledge_base\deploy\ragflow'
+
+# 自动定位：以脚本所在目录为部署根目录（克隆本仓库的根目录）
+$Root = $PSScriptRoot
+if (-not $Root) { $Root = Split-Path -Parent $MyInvocation.MyCommand.Path }
+Write-Host "部署根目录: $Root" -ForegroundColor Cyan
 
 function Step($msg) { Write-Host "`n=== $msg ===" -ForegroundColor Cyan }
 
@@ -37,7 +43,7 @@ if (-not $top) {
         Write-Host '未找到 RAGFlow 仓库，请任选一种方式准备后重跑本脚本：' -ForegroundColor Yellow
         Write-Host '  A) git clone https://github.com/infiniflow/ragflow.git 然后 git checkout -f v0.22.1'
         Write-Host '  B) 浏览器下载 https://github.com/infiniflow/ragflow/archive/refs/tags/v0.22.1.zip'
-        Write-Host "     放到 $Root 后重跑（脚本会自动解压）"
+        Write-Host "     重命名为 ragflow-v0.22.1.zip 放到 $Root 后重跑（脚本会自动解压）"
         Write-Host '  C) 用 -RepoDir 参数指定已解压的仓库顶层目录'
         throw "仓库未就绪：$zip"
     }
@@ -52,8 +58,18 @@ $dockerDir = Join-Path $top.FullName 'docker'
 Write-Host "仓库目录: $dockerDir"
 
 Step '3/6 写入本机调优 .env'
-Copy-Item (Join-Path $Root '.env') (Join-Path $dockerDir '.env') -Force
-Write-Host '.env 已写入（华为云镜像 / 12GiB 容器内存上限 / HF 国内镜像 / 不启用内置 TEI）'
+# 优先用仓库自带的 .env.example 模板（已脱敏，含国内镜像/内存上限等调优项）
+$envTemplate = $null
+foreach ($cand in @((Join-Path $Root '.env.example'), (Join-Path $Root '.env'))) {
+    if (Test-Path $cand) { $envTemplate = $cand; break }
+}
+if ($envTemplate) {
+    Copy-Item $envTemplate (Join-Path $dockerDir '.env') -Force
+    Write-Host ".env 已从 $envTemplate 写入 docker 目录"
+} else {
+    Write-Warning '未找到 .env.example / .env 模板，跳过。请手动配置 docker\.env（见手册步骤 4）。'
+}
+Write-Host '（模板含：华为云镜像 / 12GiB 容器内存上限 / HF 国内镜像 / 不启用内置 TEI）'
 
 Step '4/6 校验 vm.max_map_count（Elasticsearch 硬要求 262144）'
 Write-Host "WSL 发行版: $Distro（以 wsl -l -v 的 NAME 列为准，可用 -Distro 覆盖）"
@@ -66,7 +82,7 @@ try {
     }
 } catch {
     Write-Warning "wsl 调用失败（发行版名可能不是 '$Distro'，用 wsl -l -v 查实际 NAME）。"
-    Write-Warning '  永久方案：复制 wslconfig 到 C:\Users\admin\.wslconfig 并执行 wsl --shutdown'
+    Write-Warning '  永久方案：复制 wslconfig 到 C:\Users\<你的用户名>\.wslconfig 并执行 wsl --shutdown'
 }
 
 Step '5/6 启动容器栈（首次会拉取数 GB 镜像，请耐心等待）'
@@ -98,8 +114,8 @@ if ($ok) {
     Write-Warning 'Web 未在 5 分钟内就绪，请检查日志：'
     Write-Host "  cd `"$dockerDir`"; docker compose logs -f ragflow"
 }
-Write-Host "`n下一步（详见教程第 5 步）："
+Write-Host "`n下一步（详见手册步骤 7-10）："
 Write-Host '  1) 模型供应商添加 Ollama，类型 embedding，模型 bge-m3，'
 Write-Host '     地址 http://host.docker.internal:11434（Ollama 需设 OLLAMA_HOST=0.0.0.0:11434）'
 Write-Host '  2) 添加外部 AI API 作为 chat 模型，系统模型设置里选好两者'
-Write-Host '  3) 上传 D:\RAG\corpus 文件，注入 manifest.jsonl 的 meta_fields'
+Write-Host '  3) 运行 apply_all_patches.sh 应用补丁（手册步骤 9），再验证（步骤 10）'
